@@ -2,6 +2,7 @@
 """Self-check: regenerates nothing, only verifies the delivered artefacts."""
 
 import io
+import hashlib
 import os
 import re
 import sys
@@ -16,6 +17,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIAGRAM = os.path.join(ROOT, "diagram")
 DOCS = os.path.join(ROOT, "docs")
 EVIDENCE = os.path.join(ROOT, "evidence")
+
+MANIFEST_ITEMS = [
+    "diagram/bill_swimlane.drawio",
+    "diagram/bill_swimlane.png",
+    "diagram/bill_swimlane.pdf",
+    "docs/tables.xlsx",
+]
 
 # token fragments are assembled at runtime so this file itself stays clean
 _FRAGMENTS = [("c", "ph_"), ("127.0", ".0.1"), ("local", "host"),
@@ -65,7 +73,13 @@ def check_layout(results):
     money_text = " ".join([money["title"]] + money["body"])
     money_ok = ("分" in money_text and "不由 AI 计算" in money_text
                 and "规则计算" in money_text)
-    results.append(("C05", money_ok and "金额" in text, "金额口径: %s" % money_text))
+    rule_node = [n for n in spec.NODES if n["id"] == "P_RULE"][0]
+    rule_text = " ".join([rule_node["title"]] + rule_node["body"])
+    node_ok = ("规则计算" in rule_text and "分为整数" in rule_text
+               and "非 AI" in rule_text)
+    results.append(("C05", money_ok and node_ok and "金额" in text,
+                    "金额口径: 注释卡 + 流程节点（%s）"
+                    % ("三短语齐全" if node_ok else "节点缺短语")))
 
     pend = text.count("待客户确认")
     results.append(("C06", pend >= 3, "「待客户确认」出现 %d 次（图内）" % pend))
@@ -158,6 +172,23 @@ def check_files(results):
                     "drawio: %d 单元（顶点 %d / 连线 %d / 泳道 %d）"
                     % (len(cells), len(vertices), len(edges), len(lanes))))
 
+    # C19: the rule-calculation step is a real flow node, not a note card.
+    rule = None
+    for c in cells:
+        if c.get("id") == "node-P_RULE":
+            rule = c
+            break
+    rule_label = (rule.get("value") or "") if rule is not None else ""
+    phrases = ("规则计算", "分为整数", "非 AI")
+    lacking = [x for x in phrases if x not in rule_label]
+    rule_in = [e for e in edges if e.get("target") == "node-P_RULE"]
+    rule_out = [e for e in edges if e.get("source") == "node-P_RULE"]
+    rule_ok = (rule is not None and rule.get("parent") == "lane-0"
+               and not lacking and bool(rule_in) and bool(rule_out))
+    results.append(("C19", rule_ok,
+                    "规则计算节点 P_RULE: 入 %d / 出 %d，三短语%s"
+                    % (len(rule_in), len(rule_out),
+                       "齐全" if not lacking else "缺 " + "/".join(lacking))))
     missing = []
     for name in ("steps.md", "status-enum.md", "dunning-rules.md", "tables.xlsx"):
         p = os.path.join(DOCS, name)
@@ -175,6 +206,32 @@ def check_files(results):
 
 
 def check_texts(results):
+    manifest = os.path.join(EVIDENCE, "manifest.sha256")
+    expected = {}
+    if os.path.exists(manifest):
+        for line in io.open(manifest, encoding="utf-8").read().splitlines():
+            if not line.strip():
+                continue
+            digest, rel = line.split("  ", 1)
+            expected[rel.strip()] = digest
+    mismatched = []
+    for rel in MANIFEST_ITEMS:
+        path = os.path.join(ROOT, rel.replace("/", os.sep))
+        if rel not in expected or not os.path.exists(path):
+            mismatched.append(rel + "(缺失)")
+            continue
+        digest = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                digest.update(chunk)
+        if digest.hexdigest() != expected[rel]:
+            mismatched.append(rel + "(哈希不符)")
+    results.append(("C20", not mismatched,
+                    "产物 sha256: %d/%d 与 evidence/manifest.sha256 %s"
+                    % (len(MANIFEST_ITEMS) - len(mismatched),
+                       len(MANIFEST_ITEMS),
+                       "一致" if not mismatched
+                       else "不一致 " + "; ".join(mismatched))))
     hits = []
     scanned = 0
     for root, dirs, files in os.walk(ROOT):
@@ -204,6 +261,7 @@ def run(write_report=True):
     prims = check_layout(results)
     check_files(results)
     check_texts(results)
+    results.sort(key=lambda r: r[0])
     failed = [r for r in results if not r[1]]
     lines = ["S1-BP-016 verify report", "=" * 60]
     for cid, ok, msg in results:

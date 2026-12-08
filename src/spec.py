@@ -4,6 +4,11 @@
 Coordinates are page units (1 unit = 1 pt in the PDF export, 2 px in the PNG
 export).  Layout constants below are the only place geometry is defined; the
 drawio file, the PNG and the PDF are all generated from this model.
+
+This module holds data constants only: lane names, node and edge dicts, table
+copy and legend text, plus the page geometry.  It contains no branching logic,
+no I/O and no rendering code, so there is no hidden behaviour behind the
+diagram beyond the constants listed below.
 """
 
 # ---------------------------------------------------------------- page ----
@@ -61,12 +66,16 @@ NODES = [
     # -- 会员空间平台 ------------------------------------------------
     dict(id="T_BILL", lane=0, col=0, kind="timer", pos="single",
          title="出账日", body=["每月 1 日（建议值）", "待客户确认"]),
-    dict(id="P_DRAFT", lane=0, col=1, kind="task", pos="single",
-         title="生成账单草稿",
-         body=["按合同计费规则 + 使用记录", "会员费/租金、会议室超额、", "打印等增值服务"]),
+    dict(id="P_RULE", lane=0, col=1, kind="task", pos="bottom",
+         title="按合同规则生成草稿",
+         body=["合同计费规则 + 使用记录", "金额 = 规则计算",
+               "以分为整数存储", "非 AI 计算"]),
+    dict(id="P_DRAFT", lane=0, col=1, kind="task", pos="top",
+         title="汇总费用项",
+         body=["会员费/租金、会议室超额、", "打印等增值服务"]),
     dict(id="P_CALC", lane=0, col=2, kind="task", pos="top",
-         title="计算金额与明细",
-         body=["金额 = 规则计算（整数分）", "汇总费用项并校验合计"]),
+         title="校验合计与明细",
+         body=["核对费用项与合计", "生成审核单"]),
     dict(id="N_MONEY", lane=0, col=2, kind="note", pos="bottom",
          title="金额口径",
          body=["平台规则计算，以「分」存整数；", "不由 AI 计算，AI 仅生成说明",
@@ -142,8 +151,10 @@ NODES = [
 # kind         : "normal" (solid) | "dashed"
 EDGES = [
     dict(id="e01", src="T_BILL", dst="P_DRAFT", label="",
-         exit="r", entry="l", via=[]),
-    dict(id="e02", src="P_DRAFT", dst="P_CALC", label="",
+         exit="r", entry="l", via=[("x", 330), ("y", 168)]),
+    dict(id="e01b", src="P_DRAFT", dst="P_RULE", label="",
+         exit="b", entry="t", via=[]),
+    dict(id="e02", src="P_RULE", dst="P_CALC", label="",
          exit="r", entry="l", via=[("x", 544), ("y", 168)]),
     dict(id="e03", src="P_CALC", dst="G_REVIEW", label="提交审核",
          exit="r", entry="t", exit_frac=0.78,

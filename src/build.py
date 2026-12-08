@@ -2,6 +2,7 @@
 """Builds every deliverable artefact from the single spec model."""
 
 import io
+import hashlib
 import os
 import sys
 
@@ -13,6 +14,34 @@ import drawio
 import render_pdf
 import render_png
 import tables
+
+# Artefacts whose bytes are pinned for the anonymous-package check.
+MANIFEST_ITEMS = [
+    "diagram/bill_swimlane.drawio",
+    "diagram/bill_swimlane.png",
+    "diagram/bill_swimlane.pdf",
+    "docs/tables.xlsx",
+]
+
+
+def _sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def write_manifest(root):
+    lines = []
+    for rel in MANIFEST_ITEMS:
+        path = os.path.join(root, rel.replace("/", os.sep))
+        lines.append("%s  %s" % (_sha256(path), rel))
+    out = os.path.join(root, "evidence", "manifest.sha256")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with io.open(out, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return out
 
 
 def main():
@@ -33,6 +62,9 @@ def main():
     for p in products:
         print("  %-58s %8d bytes" % (os.path.relpath(p, ROOT),
                                      os.path.getsize(p)))
+    manifest = write_manifest(ROOT)
+    print("  %-58s %8d bytes" % (os.path.relpath(manifest, ROOT),
+                                 os.path.getsize(manifest)))
     return products
 
 
